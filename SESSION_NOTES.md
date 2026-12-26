@@ -4,7 +4,57 @@ One long session: browser flasher, two firmware features, Wallas hardware docs w
 disclaimer, MIT license, repo cleanup. Full detail is in [FSD_RemoteStart_CHANGELOG.md](FSD_RemoteStart_CHANGELOG.md)
 v1.54–v1.61; this file is the hand-over: what is where, what is verified, what is open.
 
-## Update 2026-12-21 (read first — newer than the rest of this file)
+## Update 2026-12-26 (read first — newest)
+
+**Production now (live, read-only, 2026-12-26):** MasterRemote 1.9.0 (updated today), SlaveWallas
+1.8.1 (updated today, from 1.8.0), SlaveHonda 1.5.0 (updated today, after three OTA attempts).
+ESPNowRelay (.103) is offline; its version is unknown, and it is not in the path while offline.
+All three answering units are on v1.36.0 firmware.
+
+**Shipped today**
+
+| Item | Commit / tag | What |
+|------|--------------|------|
+| SlaveWallas 1.8.1 | `105b387`, tag `wallas-v1.8.1` | Debug tab GPIO poll every 500 ms, so the onboard LED's blink shows. FSD v1.63, changelog v1.63. Release `wallas-v1.8.1` (not latest) with `SlaveWallas_v1.8.1.bin`. |
+| Session notes | `77ae9cd` | Production IPs and versions from 2026-12-21 (previous entry). |
+
+Commits `187d6d5` and `40a7b89` were rewritten to the GitHub noreply author
+(`7194159+SEspe@users.noreply.github.com`) because GitHub's email-privacy rule (GH007) blocked the
+push. Both are now on `origin/session-notes-2026-12-21`; the original author email is in the
+pushed history of `master` (`6c13e89` and earlier).
+
+**OTA results, 2026-12-26**
+- MasterRemote 1.6.15 → 1.9.0: first attempt accepted, came back within about a minute. Roster intact.
+- SlaveWallas 1.8.0 → 1.8.1 build: accepted; the Wallas timer is now present (`rev:1`, copied from Master).
+- SlaveHonda 1.4.13 → 1.5.0 (`SlaveHonda_v1.5.0.bin`, sha256 `de2971eb…`, same file as in release
+  v1.36.0): attempts 1 and 2 returned HTTP 500 "OTA failed", and the unit stayed on 1.4.13 (`app0`).
+  A 1.4.13 upload succeeded (test, so activation works in principle). Attempt 3 succeeded and the
+  unit ran 1.5.0 from `app0`. The cause of the first two failures is **not known**. Both were on a weak
+  link (-82 to -88 dBm); the release file checks out with esptool (valid checksum and hash). A serial
+  log would settle it, and USB is not possible on the unit.
+- Rebuild of SlaveHonda 1.5.0 from tag `v1.36.0` (1,096,352 bytes) differs from the release file
+  (1,089,328 bytes), as expected for a different compile date. Not used.
+
+**Antenna test:** moving the AP antenna did not clearly improve SlaveHonda's signal. Its own reading
+went from -80 to -82/-84 dBm; the Master's view went from -90/-92 to -87/-88 dBm.
+
+**Test start/stop:** the generator was started manually as a test after the update; SlaveHonda
+was then stopped through MasterRemote `/api/honda/stop` (HTTP 200). A test start of SlaveWallas
+stopped at once; the user stopped it by hand. Note: after the Honda reboot, MasterRemote still had
+`gHS:true` (start commanded) for a while; the cause of that command is not known.
+
+**Observed, not caused by today's update:** the Master's weekly timer changed between the morning
+read and later on 2026-12-26. Sunday went from disabled 12:00–23:00 to enabled 04:00–09:0x. Thu/Fri
+in the 2026-12-21 notes do not match the live table; neither is enabled. Check the Weekly Timer tab.
+
+**Open**
+1. ESPNowRelay (.103) is offline. When it returns, update it to 1.3.0.
+2. SlaveHonda's Wi-Fi is weak (-82 to -88 dBm). Fix the antenna or placement before the next OTA.
+3. Cause of the first two SlaveHonda 1.5.0 OTA failures is unknown (needs serial log).
+4. SlaveHonda's Debug tab probably has the same 2 s GPIO poll as SlaveWallas had. Parked by request.
+5. `session-notes-2026-12-21` is ready for a PR to `master` (optional).
+
+## Update 2026-12-21 (newer than the rest of this file)
 
 **Production IPs (static, confirmed live):** MasterRemote 192.168.1.100, SlaveHonda .101,
 SlaveWallas .102, ESPNowRelay .103. Read-only check on 2026-12-21:
