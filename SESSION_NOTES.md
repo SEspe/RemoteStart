@@ -4,9 +4,50 @@ One long session: browser flasher, two firmware features, Wallas hardware docs w
 disclaimer, MIT license, repo cleanup. Full detail is in [FSD_RemoteStart_CHANGELOG.md](FSD_RemoteStart_CHANGELOG.md)
 v1.54–v1.61; this file is the hand-over: what is where, what is verified, what is open.
 
-## Update 2026-12-26 (read first — newest)
+## Update 2026-12-26, later — generator timer (read first — newest)
 
-**Production now (live, read-only, 2026-12-26):** MasterRemote 1.9.0 (updated today), SlaveWallas
+**Production now:** MasterRemote **1.10.0** (flashed 16:21 after the timed run ended; running
+`app1`, same build as release `master-v1.10.0`), SlaveWallas 1.8.1, SlaveHonda 1.5.0. ESPNowRelay
+(.103) still offline. Live state at the last check: generator off, heater idle.
+
+**What was built and shipped**
+- **Generator weekly timer + timed manual run**, MasterRemote 1.10.0. Master only; SlaveHonda is
+  not told about either. Spec §3.6, changelog v1.64, FSD version 1.64. Web tab "Generator Timer".
+  A physical switch that is on keeps the generator running; the timer and the run can't cancel it.
+- **Timed run UI:** -5 / +5 minute buttons beside the minutes box; Cancel is red while a run is
+  active and grey otherwise.
+- **Shared logic:** `MasterRemote/main/honda_schedule.h` holds the window rule, the timed-run check
+  and the Honda command, with no ESP-IDF includes. Both the firmware and the host test build it.
+- **Host test:** `MasterRemote/tests/host/test_honda_schedule.c`, 42 checks, 0 failed on the local
+  compiler. Run in CI by `.github/workflows/host-tests.yml` on push to `master`/`honda-timer` and on
+  pull requests.
+- **Commits on `honda-timer`, fast-forwarded into `master` and pushed (`master` = `a9c96a6`):**
+  `99bd0ac` (timer + timed run), `d5b258c` (shared header + host test), `2365e73` (CI workflow),
+  `a9c96a6` (-5/+5 buttons, red Cancel).
+- **Release** `master-v1.10.0` (not latest), asset `MasterRemote_v1.10.0.bin`, sha256 `568a0ee3…`.
+
+**Hardware results (production Master, 2026-12-26)**
+- Flash: the first OTA upload returned curl exit 56 with no HTTP reply, but the Master had taken
+  the image. Checked `/api/version` before doing anything else, as with the earlier timeouts.
+- **Timed run, 30 minutes:** started from the UI, ran with the countdown, and the generator stopped
+  when it reached 0 (16:20:35).
+- **Weekly window, Saturday 16:32–16:33:** start command on at about 16:32:25, engine running by
+  16:32:42, command off at about 16:33:33. Sampled every ~17 s. The Honda timer table is still set to
+  Saturday 16:32–16:33 and will fire again next Saturday.
+- **Not yet tested on hardware:** the Cancel button, the -5 / +5 buttons, and a timed run cancelled
+  early.
+
+**Tooling**
+- A host C compiler is installed at `D:\tools\winlibs\mingw64\bin` (WinLibs, MinGW-w64 gcc 16.2.0).
+  The winget install was stuck and was stopped; the zip was downloaded from the `brechtsanders/winlibs_mingw`
+  release and unpacked there.
+
+**Stale line from earlier today:** the "Production now" paragraph of the 2026-12-26 section below
+still says MasterRemote 1.9.0 — that was true before the update and is kept as history.
+
+## Update 2026-12-26 (earlier)
+
+**Production at that point:** MasterRemote 1.9.0 (updated today), SlaveWallas
 1.8.1 (updated today, from 1.8.0), SlaveHonda 1.5.0 (updated today, after three OTA attempts).
 ESPNowRelay (.103) is offline; its version is unknown, and it is not in the path while offline.
 All three answering units are on v1.36.0 firmware.
@@ -52,7 +93,12 @@ in the 2026-12-21 notes do not match the live table; neither is enabled. Check t
 2. SlaveHonda's Wi-Fi is weak (-82 to -88 dBm). Fix the antenna or placement before the next OTA.
 3. Cause of the first two SlaveHonda 1.5.0 OTA failures is unknown (needs serial log).
 4. SlaveHonda's Debug tab probably has the same 2 s GPIO poll as SlaveWallas had. Parked by request.
-5. `session-notes-2026-12-21` is ready for a PR to `master` (optional).
+5. `session-notes-2026-12-21` is not merged into `master` (it holds these notes and the SlaveWallas
+   1.8.1 change). Merge or PR when wanted; `master` already has the generator timer.
+6. Generator Timer: test the Cancel button, the -5 / +5 buttons, and cancelling a run early on the
+   Master. Each of these starts the real generator, so do it with the user present.
+7. Check the first `host-tests` CI run on `master` (started by the fast-forward push).
+8. Decide whether to clear the Saturday 16:32–16:33 Honda timer window.
 
 ## Update 2026-12-21 (newer than the rest of this file)
 
