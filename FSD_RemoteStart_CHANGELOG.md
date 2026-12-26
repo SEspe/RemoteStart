@@ -22,6 +22,8 @@ bumps, and an entry here land together.
 
 ---
 
+- v1.63 — **SlaveWallas Debug tab shows the GPIO dots live, including the blinking status LED.** SlaveWallas 1.8.1; the other units are unchanged. The Debug tab refreshed every 2 s, the same period as the onboard LED's idle heartbeat (1 s on, 1 s off), so every poll landed at the same point in the cycle and the LED dot looked stuck. The GPIO poll now runs every 500 ms while the Debug tab is open, which shows both the idle 2 s cycle and the 200 ms fast blink when a start is commanded. Other Debug-tab polls (system and status) stay at 2 s. Web UI only; no firmware logic, endpoint or NVS change.
+
 - v1.62 — **The ESP32-C6 relay module's relay is on GPIO19** — the pin SlaveWallas already drives, so the board runs the standard SlaveWallas release with no board setting. Confirmed on the bench (board MAC `98:A3:16:9D:8D:0C`, SlaveWallas 1.8.0, flashed with the browser flasher): three Start/Stop pulses through `/api/wallas/start|stop` gave three audible on/off clicks, with `relay` and GPIO19 following, active HIGH. Hardware Guide §3.2 updated from "not yet known"; GPIO18/GPIO23 have nothing attached on this board. Documentation only.
 
 - v1.61 — **Every unit answers on a fixed name, and the setup page takes you there by itself** (§4). MasterRemote 1.9.0, SlaveHonda 1.5.0, SlaveWallas 1.8.0, ESPNowRelay 1.3.0.

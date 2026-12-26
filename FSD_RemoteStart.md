@@ -1,6 +1,6 @@
 # Functional Specification Document
 ## Remote Start System — Honda EU70IS & Wallas Heater
-**Version:** 1.62  
+**Version:** 1.63  
 **Author:** SEspe  
 **Date:** 2026-10-11  
 
