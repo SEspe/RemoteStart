@@ -1,0 +1,28 @@
+name: Host tests
+
+# Runs the PC-side tests for the firmware's pure logic (no ESP-IDF needed).
+# Currently: MasterRemote generator timer and timed run (tests/host).
+
+on:
+  push:
+    branches: [master, honda-timer]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  master-remote-host:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: MasterRemote/tests/host
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build test (warnings are errors)
+        run: gcc -std=c99 -Wall -Wextra -Werror -I../../main test_honda_schedule.c -o test_honda_schedule
+
+      - name: Run test
+        run: ./test_honda_schedule
