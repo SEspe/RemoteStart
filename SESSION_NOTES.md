@@ -4,6 +4,40 @@ One long session: browser flasher, two firmware features, Wallas hardware docs w
 disclaimer, MIT license, repo cleanup. Full detail is in [FSD_RemoteStart_CHANGELOG.md](FSD_RemoteStart_CHANGELOG.md)
 v1.54–v1.61; this file is the hand-over: what is where, what is verified, what is open.
 
+## Update 2026-12-21 (read first — newer than the rest of this file)
+
+**Production IPs (static, confirmed live):** MasterRemote 192.168.1.100, SlaveHonda .101,
+SlaveWallas .102, ESPNowRelay .103. Read-only check on 2026-12-21:
+
+| IP | Unit | Installed | Notes |
+|----|------|-----------|-------|
+| .100 | MasterRemote | 1.6.15 | answering |
+| .101 | SlaveHonda | 1.4.13 | answering |
+| .102 | SlaveWallas | 1.6.13 | answering; **`cmd:true`, `relay:true` at check time — don't reboot/OTA while active** |
+| .103 | ESPNowRelay | — | no HTTP answer; powered down or off-network (unknown) |
+
+None of the production units is on v1.36.0 yet.
+
+**Weekly timer — Master's midnight behaviour (answered from code, not bench-tested):** the
+Master's evaluation wraps past midnight (`cur >= start || cur < stop`), identical in v1.34.0
+(the release that ships MasterRemote 1.6.15) and in HEAD. A window that ends at `00:00` is
+therefore active until 23:59:59 and the next day's window takes over at midnight with no
+switch. Ending a day at `23:59` leaves a ~60 s gap (relay off 23:59:00–23:59:59). **Advice:
+end a day's window at 00:00 when the next day starts at 00:00.** The user's current production
+timer (Master, read 2026-12-21): Thu enabled 06:00–00:00, Fri enabled 00:00–15:00; Sun/Mon/Tue/Wed
+disabled or as listed on `/api/timer` (Mon 04:30–15:00 enabled).
+
+**Correction to the earlier notes:** production SlaveWallas **1.6.13 has no weekly timer and no
+standalone fallback** (`/api/timer` returns 404). The standalone + timer-sync behaviour described
+above exists only in SlaveWallas 1.8.0+ (v1.36.0 and later). Until .102 is updated, if the Master
+drops out, the heater has no schedule.
+
+**Bench SlaveWallas (192.168.10.220)** did not answer when checked, so the new timer could not be
+compared with the Master's table.
+
+**Still to do:** update production (.100–.102, and .103 if it is installed) to v1.36.0, starting
+with the three that answer, after .102 is idle. Confirm the .103 status with the user.
+
 ## Shipped today
 
 | FSD | Commit / tag | What |
