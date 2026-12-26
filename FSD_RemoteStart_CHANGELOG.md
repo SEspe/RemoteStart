@@ -22,6 +22,13 @@ bumps, and an entry here land together.
 
 ---
 
+- v1.64 — **MasterRemote can start the generator on a weekly timer and for a timed manual run.** MasterRemote 1.10.0; SlaveHonda, SlaveWallas and ESPNowRelay unchanged. Spec §3.6, web UI tab "Generator Timer" (§6.1).
+  - **Why:** the generator had only the physical switch, the Victron relay and the web Start/Stop button. A scheduled run, and a run that stops by itself after a set time, were both wanted without touching the units.
+  - **Decisions made by the user:** the timer works like the Wallas timer (7 days, start/stop); a manual run is started with a duration in minutes; a physical switch that is on keeps the generator running; the timer and the run are controlled from the Master only, with no sync to SlaveHonda; the unattended timer run is accepted.
+  - **How:** two new sources in `honda_cmd_compute()` (`g_timer_honda_start`, `g_honda_timed_run`). The timer table is NVS `hontimer`; the timed run is an expiry time in RAM, so it is lost on reboot. `honda_refresh_now()` runs every 20 s and after each edit. New endpoints: `GET /api/honda/timer`, `POST /api/honda/timer/set`, `POST /api/honda/timed?minutes=N`, `POST /api/honda/timed/cancel`. `max_uri_handlers` raised 32 → 40 for headroom (30 routes now).
+  - **Not verified on hardware yet:** built and the UI JavaScript parses; not flashed or run.
+  - **Numbering:** the Wallas 1.8.1 change is v1.63 on `session-notes-2026-12-21`; this entry is v1.64 on `honda-timer`, so both can be kept on merge.
+
 - v1.62 — **The ESP32-C6 relay module's relay is on GPIO19** — the pin SlaveWallas already drives, so the board runs the standard SlaveWallas release with no board setting. Confirmed on the bench (board MAC `98:A3:16:9D:8D:0C`, SlaveWallas 1.8.0, flashed with the browser flasher): three Start/Stop pulses through `/api/wallas/start|stop` gave three audible on/off clicks, with `relay` and GPIO19 following, active HIGH. Hardware Guide §3.2 updated from "not yet known"; GPIO18/GPIO23 have nothing attached on this board. Documentation only.
 
 - v1.61 — **Every unit answers on a fixed name, and the setup page takes you there by itself** (§4). MasterRemote 1.9.0, SlaveHonda 1.5.0, SlaveWallas 1.8.0, ESPNowRelay 1.3.0.

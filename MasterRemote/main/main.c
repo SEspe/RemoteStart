@@ -153,6 +153,14 @@ int64_t  g_heap_min_ts_us = 0;
  * the clock has synced (see NTP_MIN_VALID_EPOCH) -- see FSD §3.2/§12. */
 volatile bool g_timer_wallas_start = false;
 
+/* Generator (Honda) weekly timer and timed manual run, MasterRemote 1.10.0.
+ * Master-only: nothing is sent to SlaveHonda about them -- SlaveHonda only
+ * obeys the combined Honda command. Both are extra sources OR'd into
+ * honda_cmd_compute() alongside the physical inputs and the web Start/Stop
+ * button; they never cancel a physical switch. */
+volatile bool g_timer_honda_start = false;   /* weekly window active now   */
+volatile bool g_honda_timed_run   = false;   /* timed manual run in progress */
+
 /* ── Physical input enable mask ─────────────────────────────────────────────
  * One bit per GPIO command source; a cleared bit makes that pin contribute
  * nothing to its command, whatever level it reads. For a unit with an input
@@ -177,7 +185,7 @@ bool IRAM_ATTR honda_cmd_compute(void)
     uint8_t en = g_input_enable;
     return ((en & IN_EN_HONDA_START)  && !gpio_get_level(PIN_HONDA_START)) ||
            ((en & IN_EN_HONDA_MANUAL) &&  gpio_get_level(PIN_HONDA_MANUAL_START)) ||
-           g_web_honda_start;
+           g_web_honda_start || g_timer_honda_start || g_honda_timed_run;
 }
 
 bool IRAM_ATTR wallas_cmd_compute(void)
@@ -230,6 +238,10 @@ typedef struct {
 
 /* Index 0 = Sunday .. 6 = Saturday, matching struct tm.tm_wday directly. */
 static day_timer_t s_wallas_timer[7] = {0};
+/* Generator weekly timer (same window rule; NVS "hontimer"; never synced). */
+static day_timer_t s_honda_timer[7]  = {0};
+/* esp_timer time at which a timed manual run ends; 0 = none running. */
+static int64_t     s_honda_timed_until_us = 0;
 static bool        s_ntp_synced      = false;
 
 /* Revision of the timer table, shared with SlaveWallas (v1.56): every local
@@ -246,6 +258,8 @@ static void timer_nvs_load(void)
     /* A table saved before v1.56 has no rev; give it 1 so it outranks a
      * never-edited SlaveWallas (rev 0) and gets copied there. */
     if (nvs_get_u32(h, "walltrev", &s_timer_rev) != ESP_OK) s_timer_rev = have_table ? 1 : 0;
+    size_t hsz = sizeof(s_honda_timer);
+    nvs_get_blob(h, "hontimer", s_honda_timer, &hsz);   /* defaults (all disabled) if absent */
     nvs_close(h);
 }
 
@@ -255,8 +269,84 @@ static void timer_nvs_save(void)
     if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) return;
     nvs_set_blob(h, "walltimer", s_wallas_timer, sizeof(s_wallas_timer));
     nvs_set_u32(h, "walltrev", s_timer_rev);
+    nvs_set_blob(h, "hontimer", s_honda_timer, sizeof(s_honda_timer));
     nvs_commit(h);
     nvs_close(h);
+}
+
+/* ── Generator weekly timer and timed manual run (Master only) ─────────────── */
+static bool window_active_now(const day_timer_t *d, const struct tm *tm)
+{
+    if (!d->enabled) return false;
+    int cur_min   = tm->tm_hour * 60 + tm->tm_min;
+    int start_min = d->start_hh * 60 + d->start_mm;
+    int stop_min  = d->stop_hh  * 60 + d->stop_mm;
+    return (start_min <= stop_min)
+        ? (cur_min >= start_min && cur_min < stop_min)
+        : (cur_min >= start_min || cur_min < stop_min);   /* wraps past midnight */
+}
+
+/* Recomputes the Honda timer flag, the timed-run flag and the combined Honda
+ * command. Called every timer_task tick and after any timer edit or timed-run
+ * change. The weekly window never activates before the clock has synced. */
+static void honda_refresh_now(void)
+{
+    bool active = false;
+    if (s_ntp_synced) {
+        time_t now = time(NULL);
+        struct tm tm_now;
+        localtime_r(&now, &tm_now);
+        active = window_active_now(&s_honda_timer[tm_now.tm_wday], &tm_now);
+    }
+    g_timer_honda_start = active;
+    if (s_honda_timed_until_us != 0 && esp_timer_get_time() >= s_honda_timed_until_us) {
+        s_honda_timed_until_us = 0;   /* timed run finished on its own */
+    }
+    g_honda_timed_run = (s_honda_timed_until_us != 0);
+    g_honda_start_cmd = honda_cmd_compute();
+}
+
+void honda_timer_get_day(int day, bool *enabled, int *start_hh, int *start_mm, int *stop_hh, int *stop_mm)
+{
+    if (day < 0 || day > 6) day = 0;
+    const day_timer_t *d = &s_honda_timer[day];
+    *enabled = d->enabled;
+    *start_hh = d->start_hh; *start_mm = d->start_mm;
+    *stop_hh  = d->stop_hh;  *stop_mm  = d->stop_mm;
+}
+
+void honda_timer_set_day(int day, bool enabled, int start_hh, int start_mm, int stop_hh, int stop_mm)
+{
+    if (day < 0 || day > 6) return;
+    day_timer_t *d = &s_honda_timer[day];
+    d->enabled  = enabled;
+    d->start_hh = start_hh; d->start_mm = start_mm;
+    d->stop_hh  = stop_hh;  d->stop_mm  = stop_mm;
+    timer_nvs_save();
+    honda_refresh_now();
+    g_honda_force_send = true;
+}
+
+/* Starts a manual run for `minutes` (the web handler limits this to 1-1440). */
+void honda_timed_start(uint32_t minutes)
+{
+    s_honda_timed_until_us = esp_timer_get_time() + (int64_t)minutes * 60 * 1000000;
+    honda_refresh_now();
+    g_honda_force_send = true;
+}
+
+void honda_timed_cancel(void)
+{
+    s_honda_timed_until_us = 0;
+    honda_refresh_now();
+    g_honda_force_send = true;
+}
+
+uint32_t honda_timed_remaining_s(void)
+{
+    if (s_honda_timed_until_us == 0) return 0;
+    int64_t left = s_honda_timed_until_us - esp_timer_get_time();
+    return left > 0 ? (uint32_t)(left / 1000000) : 0;
 }
 
 /* The wall-clock time of the edit once NTP has synced, so "last edit wins"
@@ -385,6 +475,10 @@ static void timer_task(void *arg)
          * boundary would silently never take effect (same class of bug as
          * the Honda force-send fix, §12). */
         g_wallas_start_cmd = wallas_cmd_compute();
+
+        /* Generator weekly timer and timed run: same reason as above -- a
+         * window boundary or a timed run ending must take effect without an edge. */
+        honda_refresh_now();
 
         uint32_t cur_heap = esp_get_free_heap_size();
         if (cur_heap < g_heap_min) { g_heap_min = cur_heap; g_heap_min_ts_us = esp_timer_get_time(); }

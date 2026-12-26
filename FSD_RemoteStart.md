@@ -1,6 +1,6 @@
 # Functional Specification Document
 ## Remote Start System — Honda EU70IS & Wallas Heater
-**Version:** 1.62  
+**Version:** 1.64  
 **Author:** SEspe  
 **Date:** 2026-10-11  
 
@@ -260,6 +260,15 @@ SlaveWallas works with or without MasterRemote. Which one drives the Wallas rela
 - **Trust:** SlaveWallas accepts timer messages only from its registered Master MAC; MasterRemote accepts timer and button messages only from the MAC holding the SlaveWallas role. When relayed, both are the relay's MAC (§13), the same as for commands and heartbeats.
 - SlaveWallas runs its own SNTP client (`pool.ntp.org`, `Europe/Oslo` TZ, same as Master) so its timer works standalone. Before the first sync its timer contributes nothing.
 
+### 3.6 MasterRemote generator weekly timer and timed manual run
+
+MasterRemote can start the generator (SlaveHonda) in two Master-only ways. Neither is sent to SlaveHonda: SlaveHonda only obeys the combined Honda command, as before.
+
+- **Generator weekly timer:** a 7-day table (enabled, start, stop per day, same window rule as the Wallas timer, wrapping past midnight). Stored in NVS `hontimer`. Edited on the **Generator Timer** tab with one Set button. Inactive until NTP has synced. It has no revision and is not synced to SlaveHonda or SlaveWallas.
+- **Timed manual run:** started from the **Generator Timer** tab with a duration of 1 to 1440 minutes (`POST /api/honda/timed?minutes=N`). The Master stops the generator by itself when the time runs out. It can be cancelled early (`POST /api/honda/timed/cancel`). It is not kept across a reboot.
+- **Priority:** the timer and the timed run are two more sources in the same OR as the Victron relay, the manual switch and the web Start/Stop button (§6.1a). A physical switch that is on keeps the generator running, and neither the timer nor a timed run can cancel it. A timer window ending or a timed run finishing stops the generator only when no other source is asking for it.
+- Both are evaluated every 20 s and after every edit, and the combined command is recomputed on each tick, so a window boundary or the end of a timed run takes effect without a GPIO edge.
+
 ---
 
 ## 4. WiFi Configuration (First Startup)
@@ -385,6 +394,7 @@ Access at: `http://<MasterRemote-IP>/`
 | Debug (v1.40) | WiFi Link (own MAC v1.42, RSSI, channel) + System resource monitor (heap, uptime, WiFi reconnects, §10) + Input Sources: one checkbox per physical input, staged and saved with one **Set** button (v1.55, §2.2) + Manual GPIO Test: live status dot for every GPIO, ON/OFF buttons on the non-reserved subset (v1.48 — note GPIO4/GPIO14 are externally-driven inputs on this unit, safe to read, not safe to drive) | 2 s auto |
 | Nodes        | Table of registered slave nodes (§3.2): role, firmware version, MAC, IP, WiFi, RSSI, channel, connected status, last seen, running status, role-specific detail | 2 s auto |
 | Weekly Timer | NTP clock readout + 7-row table (Sun–Sat): enable checkbox, start `HH:MM`, stop `HH:MM` for the Wallas heater, kept in sync with SlaveWallas (§3.5) | 2 s, rev-gated |
+| Generator Timer (v1.64) | 7-row table (Sun–Sat) for the generator (SlaveHonda), Master only, not synced (§3.6), plus a **Timed Manual Run** card: minutes (1–1440), Start timed run, Cancel run, seconds left | 5 s while open |
 | WiFi (v1.37) | WiFi Network card (configured SSID + associated-AP readout, v1.47; SSID/password form + scan) + IP Configuration card (live address source/IP/mask/gateway/DNS readout, v1.47; DHCP/Static IP radio, IP/mask/gateway/DNS fields) | On tab open |
 | OTA Update   | Firmware Versions table for **all four units** — GitHub / Stored / Installed (v1.49, §7.3) + Install-from-GitHub-Releases card (v1.45) with a Go GitHub link (v1.48) + file input & XHR upload to `/ota/upload` | On tab open + manual |
 

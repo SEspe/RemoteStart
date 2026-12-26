@@ -52,6 +52,14 @@ extern bool timer_is_synced(void);
 extern uint32_t timer_get_rev(void);
 extern void timer_get_now_str(char *buf, size_t sz);
 
+/* Generator (Honda) weekly timer and timed manual run (main.c, MasterRemote 1.10.0) */
+extern void honda_timer_get_day(int day, bool *enabled, int *start_hh, int *start_mm, int *stop_hh, int *stop_mm);
+extern void honda_timer_set_day(int day, bool enabled, int start_hh, int start_mm, int stop_hh, int stop_mm);
+extern void honda_timed_start(uint32_t minutes);
+extern void honda_timed_cancel(void);
+extern uint32_t honda_timed_remaining_s(void);
+extern volatile bool g_timer_honda_start;
+
 /* Layout must match main.c's slave_info_t exactly (shared via extern, not a header). */
 typedef struct {
     uint8_t  mac[6];
@@ -311,6 +319,7 @@ static const char INDEX_HTML_TMPL[] =
 "<button class='tab' onclick='show(\"debug\",this)'>Debug</button>"
 "<button class='tab' onclick='show(\"nodes\",this)'>Nodes</button>"
 "<button class='tab' onclick='show(\"timer\",this)'>Weekly Timer</button>"
+"<button class='tab' onclick='show(\"htimer\",this)'>Generator Timer</button>"
 "<button class='tab' onclick='show(\"wifinet\",this)'>WiFi</button>"
 "<button class='tab' onclick='show(\"ota\",this)'>OTA Update</button>"
 "</div>"
@@ -361,6 +370,20 @@ static const char INDEX_HTML_TMPL[] =
 "<div class='tbl-wrap'><table class='nodes' id='timerTbl'></table></div>"
 "<p class='warn' id='tmrNote' style='margin-top:8px'></p>"
 "<div class='ctl'><button class='go go-on' id='timerSetBtn' disabled onclick='saveAllTimer()'>Set</button></div>"
+"</div></div>"
+"<div id='htimer' class='pane'>"
+"<div class='card'><h3>Generator Weekly Timer</h3>"
+"<p class='warn'>Master only: SlaveHonda does not receive this table. The generator is started while a window is active and stopped when it ends. A physical start switch still runs it as before.</p>"
+"<div class='tbl-wrap'><table class='nodes' id='htTbl'></table></div>"
+"<p class='warn' id='htNote' style='margin-top:8px'></p>"
+"<div class='ctl'><button class='go go-on' id='htSetBtn' disabled onclick='saveHTimer()'>Set</button></div>"
+"</div>"
+"<div class='card'><h3>Timed Manual Run</h3>"
+"<p class='warn'>Starts the generator now and stops it by itself after the chosen time (1 to 1440 minutes).</p>"
+"<div class='ctl'><input type='number' id='htMin' min='1' max='1440' value='30' style='width:90px'> min &nbsp;"
+"<button class='go go-on' onclick='htTimedStart()'>Start timed run</button> "
+"<button class='go' onclick='htTimedCancel()'>Cancel run</button></div>"
+"<p class='warn' id='htLeft'></p>"
 "</div></div>"
 "<div id='wifinet' class='pane'>"
 "<div class='card'><h3>WiFi Network</h3>"
@@ -437,6 +460,7 @@ static const char INDEX_HTML_TMPL[] =
 "document.querySelectorAll('.tab').forEach(e=>e.classList.remove('on'));"
 "document.getElementById(id).classList.add('on');btn.classList.add('on');"
 "if(id==='timer')fetchTimer();"
+"if(id==='htimer')fetchHTimer(1);"
 "if(id==='debug'){fetchStatus();fetchSys();}"
 "if(id==='wifinet')fetchIpCfg();"
 "if(id==='ota'&&!g_verLoaded){g_verLoaded=true;verRefresh();}}"
@@ -517,6 +541,43 @@ static const char INDEX_HTML_TMPL[] =
 "const sp=document.getElementById('tsp'+d).value||'00:00';"
 "ps.push(fetch('/api/timer/set?day='+d+'&enabled='+en+'&start='+st+'&stop='+sp,{method:'POST'}));}"
 "Promise.all(ps).then(function(){g_tmrDirty=false;fetchTimer(1);}).catch(()=>{btn.disabled=false;});}"
+/* Generator timer tab (MasterRemote 1.10.0): same staged-Set pattern as the
+ * Wallas timer, but its own table and endpoints. */
+"var g_htDirty=false;"
+"function markHDirty(){g_htDirty=true;document.getElementById('htSetBtn').disabled=false;}"
+"function buildHTimer(){"
+"let h='<tr><th>Day</th><th>Enabled</th><th>Start</th><th>Stop</th></tr>';"
+"for(let d=0;d<7;d++){"
+"h+='<tr><td>'+DAY_NAMES[d]+'</td>'+"
+"'<td><input type=\"checkbox\" id=\"hten'+d+'\" onchange=\"markHDirty()\"></td>'+"
+"'<td><input type=\"time\" id=\"htst'+d+'\" onchange=\"markHDirty()\"></td>'+"
+"'<td><input type=\"time\" id=\"htsp'+d+'\" onchange=\"markHDirty()\"></td></tr>';}"
+"document.getElementById('htTbl').innerHTML=h;}"
+"function fetchHTimer(force){"
+"fetch('/api/honda/timer').then(r=>r.json()).then(d=>{"
+"var L=d.timedLeft|0;"
+"document.getElementById('htLeft').textContent=L>0?('Timed run: '+Math.floor(L/60)+' min '+(L%60)+' s left'):'No timed run in progress.';"
+"if(g_htDirty&&!force)return;"
+"d.days.forEach(function(x){"
+"document.getElementById('hten'+x.day).checked=x.enabled;"
+"document.getElementById('htst'+x.day).value=x.start;"
+"document.getElementById('htsp'+x.day).value=x.stop;});"
+"g_htDirty=false;document.getElementById('htSetBtn').disabled=true;"
+"}).catch(()=>{});}"
+"function saveHTimer(){"
+"const btn=document.getElementById('htSetBtn');btn.disabled=true;"
+"let ps=[];"
+"for(let d=0;d<7;d++){"
+"const en=document.getElementById('hten'+d).checked?1:0;"
+"const st=document.getElementById('htst'+d).value||'00:00';"
+"const sp=document.getElementById('htsp'+d).value||'00:00';"
+"ps.push(fetch('/api/honda/timer/set?day='+d+'&enabled='+en+'&start='+st+'&stop='+sp,{method:'POST'}));}"
+"Promise.all(ps).then(function(){g_htDirty=false;fetchHTimer(1);}).catch(()=>{btn.disabled=false;});}"
+"function htTimedStart(){"
+"var m=parseInt(document.getElementById('htMin').value,10);"
+"if(!(m>=1&&m<=1440)){alert('Enter 1 to 1440 minutes');return;}"
+"fetch('/api/honda/timed?minutes='+m,{method:'POST'}).then(function(){fetchHTimer(1);});}"
+"function htTimedCancel(){fetch('/api/honda/timed/cancel',{method:'POST'}).then(function(){fetchHTimer(1);});}"
 /* Input Sources card: edits stage locally and commit with one Set button,
  * like the Weekly Timer; the 2 s status poll refreshes the boxes only while
  * nothing is staged, so it can't overwrite an edit in progress. */
@@ -754,6 +815,9 @@ static const char INDEX_HTML_TMPL[] =
 "fetchDbg();"
 "buildTimer();"
 "fetchTimer();"
+"buildHTimer();"
+"fetchHTimer(1);"
+"setInterval(function(){if(document.getElementById('htimer').classList.contains('on'))fetchHTimer(0);},5000);"
 "verInitRelay();"
 "</script></body></html>";
 
@@ -1007,6 +1071,82 @@ static esp_err_t h_timer_set(httpd_req_t *req)
     sscanf(stop_str,  "%d:%d", &stop_hh,  &stop_mm);
 
     timer_set_day(day, enabled, start_hh, start_mm, stop_hh, stop_mm);
+    httpd_resp_sendstr(req, "OK");
+    return ESP_OK;
+}
+
+/* GET /api/honda/timer  ── generator weekly timer (Master only) + timed-run seconds left */
+static esp_err_t h_honda_timer_get(httpd_req_t *req)
+{
+    char buf[800];
+    int n = snprintf(buf, sizeof(buf), "{\"timedLeft\":%lu,\"active\":%s,\"days\":[",
+                     (unsigned long)honda_timed_remaining_s(), g_timer_honda_start ? "true" : "false");
+    for (int d = 0; d < 7 && n < (int)sizeof(buf) - 90; d++) {
+        bool en; int sh, sm, ph, pm;
+        honda_timer_get_day(d, &en, &sh, &sm, &ph, &pm);
+        n += snprintf(buf + n, sizeof(buf) - n,
+                      "%s{\"day\":%d,\"enabled\":%s,\"start\":\"%02d:%02d\",\"stop\":\"%02d:%02d\"}",
+                      d ? "," : "", d, en ? "true" : "false", sh, sm, ph, pm);
+    }
+    snprintf(buf + n, sizeof(buf) - n, "]}");
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_sendstr(req, buf);
+    return ESP_OK;
+}
+
+/* POST /api/honda/timer/set?day=N&enabled=0|1&start=HH:MM&stop=HH:MM  ── save one day */
+static esp_err_t h_honda_timer_set(httpd_req_t *req)
+{
+    char query[96] = {0};
+    char day_str[4] = {0}, en_str[4] = {0}, start_str[8] = {0}, stop_str[8] = {0};
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "missing query");
+        return ESP_OK;
+    }
+    httpd_query_key_value(query, "day",     day_str,   sizeof(day_str));
+    httpd_query_key_value(query, "enabled", en_str,    sizeof(en_str));
+    httpd_query_key_value(query, "start",   start_str, sizeof(start_str));
+    httpd_query_key_value(query, "stop",    stop_str,  sizeof(stop_str));
+
+    int day = atoi(day_str);
+    if (day < 0 || day > 6) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "day must be 0-6");
+        return ESP_OK;
+    }
+    bool enabled = atoi(en_str) != 0;
+    int start_hh = 0, start_mm = 0, stop_hh = 0, stop_mm = 0;
+    sscanf(start_str, "%d:%d", &start_hh, &start_mm);
+    sscanf(stop_str,  "%d:%d", &stop_hh,  &stop_mm);
+
+    honda_timer_set_day(day, enabled, start_hh, start_mm, stop_hh, stop_mm);
+    httpd_resp_sendstr(req, "OK");
+    return ESP_OK;
+}
+
+/* POST /api/honda/timed?minutes=N  ── start a manual generator run that stops itself after N minutes (1-1440) */
+static esp_err_t h_honda_timed(httpd_req_t *req)
+{
+    char query[32] = {0}, min_str[8] = {0};
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
+        httpd_query_key_value(query, "minutes", min_str, sizeof(min_str)) != ESP_OK) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "missing minutes");
+        return ESP_OK;
+    }
+    char *end;
+    long minutes = strtol(min_str, &end, 10);
+    if (*end != '\0' || minutes < 1 || minutes > 1440) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "minutes must be 1-1440");
+        return ESP_OK;
+    }
+    honda_timed_start((uint32_t)minutes);
+    httpd_resp_sendstr(req, "OK");
+    return ESP_OK;
+}
+
+/* POST /api/honda/timed/cancel  ── stop a timed run early */
+static esp_err_t h_honda_timed_cancel(httpd_req_t *req)
+{
+    honda_timed_cancel();
     httpd_resp_sendstr(req, "OK");
     return ESP_OK;
 }
@@ -1926,7 +2066,7 @@ esp_err_t web_server_start(void)
 {
     httpd_handle_t server = NULL;
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
-    cfg.max_uri_handlers = 32;   /* headroom above the current route count -- an exact-fit cap
+    cfg.max_uri_handlers = 40;   /* headroom above the current route count -- an exact-fit cap
                                     silently drops routes registered after the limit is hit, and
                                     the registration loop below now logs if that happens (SlaveHonda
                                     hit exactly this in v1.9.0: /ota/upload silently never registered) */
@@ -1963,6 +2103,10 @@ esp_err_t web_server_start(void)
         { .uri="/api/wallas/stop", .method=HTTP_POST, .handler=h_wallas_stop },
         { .uri="/api/timer",       .method=HTTP_GET,  .handler=h_timer_get   },
         { .uri="/api/timer/set",   .method=HTTP_POST, .handler=h_timer_set   },
+        { .uri="/api/honda/timer",     .method=HTTP_GET,  .handler=h_honda_timer_get    },
+        { .uri="/api/honda/timer/set", .method=HTTP_POST, .handler=h_honda_timer_set    },
+        { .uri="/api/honda/timed",     .method=HTTP_POST, .handler=h_honda_timed        },
+        { .uri="/api/honda/timed/cancel", .method=HTTP_POST, .handler=h_honda_timed_cancel },
         { .uri="/api/inputs/set",  .method=HTTP_POST, .handler=h_inputs_set  },
         { .uri="/wifi-setup",      .method=HTTP_GET,  .handler=h_wifi_setup  },
         { .uri="/wifi-save",       .method=HTTP_POST, .handler=h_wifi_save   },

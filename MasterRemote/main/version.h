@@ -1,6 +1,6 @@
 #pragma once
 
-#define FIRMWARE_VERSION    "1.9.0"
+#define FIRMWARE_VERSION    "1.10.0"
 #define FIRMWARE_NAME       "MasterRemote"
 #define MDNS_HOSTNAME       "masterremote"   /* http://masterremote.local/ and the DHCP hostname */
 #define WIFI_AP_SSID        "MasterRemote-Config"
