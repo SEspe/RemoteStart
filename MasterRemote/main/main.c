@@ -42,6 +42,7 @@
 
 #include "version.h"
 #include "web_server.h"
+#include "honda_schedule.h"   /* pure window / command logic, shared with tests/host */
 
 static const char *TAG = FIRMWARE_NAME;
 
@@ -183,9 +184,9 @@ volatile uint8_t g_input_enable = IN_EN_ALL;
 bool IRAM_ATTR honda_cmd_compute(void)
 {
     uint8_t en = g_input_enable;
-    return ((en & IN_EN_HONDA_START)  && !gpio_get_level(PIN_HONDA_START)) ||
-           ((en & IN_EN_HONDA_MANUAL) &&  gpio_get_level(PIN_HONDA_MANUAL_START)) ||
-           g_web_honda_start || g_timer_honda_start || g_honda_timed_run;
+    return hs_honda_cmd((en & IN_EN_HONDA_START)  != 0, gpio_get_level(PIN_HONDA_START) != 0,
+                        (en & IN_EN_HONDA_MANUAL) != 0, gpio_get_level(PIN_HONDA_MANUAL_START) != 0,
+                        g_web_honda_start, g_timer_honda_start, g_honda_timed_run);
 }
 
 bool IRAM_ATTR wallas_cmd_compute(void)
@@ -239,7 +240,7 @@ typedef struct {
 /* Index 0 = Sunday .. 6 = Saturday, matching struct tm.tm_wday directly. */
 static day_timer_t s_wallas_timer[7] = {0};
 /* Generator weekly timer (same window rule; NVS "hontimer"; never synced). */
-static day_timer_t s_honda_timer[7]  = {0};
+static hs_day_t    s_honda_timer[7]  = {0};   /* same layout as day_timer_t */
 /* esp_timer time at which a timed manual run ends; 0 = none running. */
 static int64_t     s_honda_timed_until_us = 0;
 static bool        s_ntp_synced      = false;
@@ -275,15 +276,9 @@ static void timer_nvs_save(void)
 }
 
 /* ── Generator weekly timer and timed manual run (Master only) ─────────────── */
-static bool window_active_now(const day_timer_t *d, const struct tm *tm)
+static bool window_active_now(const hs_day_t *d, const struct tm *tm)
 {
-    if (!d->enabled) return false;
-    int cur_min   = tm->tm_hour * 60 + tm->tm_min;
-    int start_min = d->start_hh * 60 + d->start_mm;
-    int stop_min  = d->stop_hh  * 60 + d->stop_mm;
-    return (start_min <= stop_min)
-        ? (cur_min >= start_min && cur_min < stop_min)
-        : (cur_min >= start_min || cur_min < stop_min);   /* wraps past midnight */
+    return hs_window_active(d, tm->tm_hour, tm->tm_min);
 }
 
 /* Recomputes the Honda timer flag, the timed-run flag and the combined Honda
@@ -309,7 +304,7 @@ static void honda_refresh_now(void)
 void honda_timer_get_day(int day, bool *enabled, int *start_hh, int *start_mm, int *stop_hh, int *stop_mm)
 {
     if (day < 0 || day > 6) day = 0;
-    const day_timer_t *d = &s_honda_timer[day];
+    const hs_day_t *d = &s_honda_timer[day];
     *enabled = d->enabled;
     *start_hh = d->start_hh; *start_mm = d->start_mm;
     *stop_hh  = d->stop_hh;  *stop_mm  = d->stop_mm;
@@ -318,7 +313,7 @@ void honda_timer_get_day(int day, bool *enabled, int *start_hh, int *start_mm, i
 void honda_timer_set_day(int day, bool enabled, int start_hh, int start_mm, int stop_hh, int stop_mm)
 {
     if (day < 0 || day > 6) return;
-    day_timer_t *d = &s_honda_timer[day];
+    hs_day_t *d = &s_honda_timer[day];
     d->enabled  = enabled;
     d->start_hh = start_hh; d->start_mm = start_mm;
     d->stop_hh  = stop_hh;  d->stop_mm  = stop_mm;
